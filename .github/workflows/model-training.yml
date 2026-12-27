@@ -1,6 +1,11 @@
 name: MicroGPT sequential PyTorch CPU training
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/model-training.yml'
+      - 'requirements.txt'
   workflow_dispatch:
     inputs:
       nano_steps:
