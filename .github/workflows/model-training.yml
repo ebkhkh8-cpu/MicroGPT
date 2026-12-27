@@ -28,6 +28,7 @@ concurrency:
 
 jobs:
   sequential-training:
+    runs-on: ubuntu-latest
     # Uses GitHub-hosted Linux CPU runner; PyTorch automatically selects CPU.
     timeout-minutes: 360
     steps:
