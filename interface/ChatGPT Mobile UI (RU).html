@@ -837,6 +837,26 @@
         appendMessageBubble({ role: 'user', content: text });
       }
 
+      // Call this from the future model/API response handler to persist assistant replies.
+      function appendAssistantMessage(text) {
+        if (!isTempChat && activeChatId) {
+          const chat = chats.find(c => c.id === activeChatId);
+          if (chat) {
+            chat.messages.push({ id: makeChatId(), role: 'assistant', content: String(text), createdAt: Date.now() });
+            chat.updatedAt = Date.now();
+            saveChats();
+          }
+        }
+        appendMessageBubble({ role: 'assistant', content: String(text) });
+      }
+
+      // Small public bridge for the model integration layer.
+      window.MicroGPTChat = {
+        getActiveChatId: () => activeChatId,
+        getChats: () => chats.map(c => ({ ...c, messages: [...c.messages] })),
+        addAssistantMessage: appendAssistantMessage
+      };
+
       function resetChat() {
         if (isTempChat) {
           el.messagesList.innerHTML = '';
