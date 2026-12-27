@@ -1,0 +1,53 @@
+name: MicroGPT training (CPU smoke run)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "training/**"
+      - "models/**"
+      - ".github/workflows/model-training.yml"
+      - "requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microgpt-training
+  cancel-in-progress: false
+
+jobs:
+  train-nano-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements.txt
+      - name: Prepare a small multilingual corpus
+        run: python training/prepare_data.py --output data/corpus --max-docs-per-language 1200
+      - name: Train the shared tokenizer
+        run: python training/train_tokenizer.py --corpus data/corpus/train.txt --output tokenizer --vocab-size 8192
+      - name: Encode corpus
+        run: python training/encode_data.py --corpus-dir data/corpus --tokenizer tokenizer/tokenizer.json --output data/processed
+      - name: Run initial GPT NANO training
+        run: |
+          python -m training.train --model gpt_nano --max-steps 10 --batch-size 1 --grad-accum 1 --warmup-steps 2 --eval-interval 5 --save-interval 5
+      - name: Upload tokenizer and checkpoint
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpt-nano-initial-checkpoint
+          path: |
+            outputs/gpt_nano/
+            tokenizer/
+          if-no-files-found: warn
+          retention-days: 7
