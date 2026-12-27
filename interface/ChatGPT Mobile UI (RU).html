@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ChatGPT</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'Roboto', 'Helvetica', 'Arial', 'sans-serif'],
+          },
+          colors: {
+            gpt: {
+              bg: '#FFFFFF',
+              sidebar: '#F9F9F9',
+              surface: '#F4F4F4',
+              text: '#0D0D0D',
+              muted: '#676767',
+              border: '#E5E5E5',
+              // Dark theme (authentic ChatGPT charcoal)
+              darkBg: '#212121',
+              darkSidebar: '#171717',
+              darkSurface: '#2F2F2F',
+              darkText: '#ECECEC',
+              darkMuted: '#B4B4B4',
+              darkBorder: '#383838',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+    }
+
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    .chat-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .chat-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .chat-scroll::-webkit-scrollbar-thumb {
+      background-color: rgba(103, 103, 103, 0.25);
+      border-radius: 9999px;
+    }
+
+    .safe-top {
+      padding-top: max(10px, env(safe-area-inset-top));
+    }
+    .safe-bottom {
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+
+    .theme-smooth {
+      transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease;
+    }
+
+    textarea.composer-input {
+      resize: none;
+      max-height: 140px;
+      line-height: 1.45;
+    }
+
+    /* Bottom sheet slide-up animation */
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .sheet-open {
+      animation: sheetUp 0.25s cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+    }
+
+    /* Message fade-in */
+    @keyframes msgIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .msg-enter {
+      animation: msgIn 0.2s ease-out forwards;
+    }
+
+    /* Voice Mode pulsing orb */
+    @keyframes orbPulse {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(13, 13, 13, 0.14), 0 18px 48px rgba(0, 0, 0, 0.18);
+      }
+      50% {
+        transform: scale(1.07);
+        box-shadow: 0 0 0 22px rgba(13, 13, 13, 0), 0 24px 60px rgba(0, 0, 0, 0.24);
+      }
+    }
+    @keyframes orbPulseDark {
+      0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 rgba(236, 236, 236, 0.16), 0 18px 48px rgba(0, 0, 0, 0.45);
+      }
+      50% {
+        transform: scale(1.07);
+        box-shadow: 0 0 0 22px rgba(236, 236, 236, 0), 0 24px 60px rgba(0, 0, 0, 0.6);
+      }
+    }
+    .voice-orb {
+      animation: orbPulse 2.4s ease-in-out infinite;
+    }
+    .dark .voice-orb {
+      animation: orbPulseDark 2.4s ease-in-out infinite;
+    }
+    .voice-orb.muted {
+      animation: none;
+      opacity: 0.45;
+      transform: scale(0.94);
+    }
+
+    /* Subtle desktop device framing */
+    @media (min-width: 640px) {
+      .device-frame {
+        width: 393px;
+        height: min(852px, calc(100vh - 32px));
+        border-radius: 44px;
+        box-shadow:
+          0 25px 60px -15px rgba(0, 0, 0, 0.18),
+          0 0 0 1px rgba(0, 0, 0, 0.08);
+      }
+      .dark .device-frame {
+        box-shadow:
+          0 25px 60px -15px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(255, 255, 255, 0.09);
+      }
+    }
+  </style>
+</head>
+<body class="bg-[#EFEFEF] dark:bg-[#121212] font-sans antialiased flex items-center justify-center sm:p-4 theme-smooth overflow-hidden">
+
+  <!-- ==================== MOBILE APP SHELL ==================== -->
+  <div id="app" class="device-frame relative w-full h-[100dvh] bg-gpt-bg dark:bg-gpt-darkBg text-gpt-text dark:text-gpt-darkText flex flex-col overflow-hidden theme-smooth">
+
+    <!-- ==================== 1. TOP BAR ==================== -->
+    <header class="safe-top relative z-20 px-3 pb-2 flex items-center justify-between shrink-0">
+      <!-- Left: Signature Two-Line Staggered Hamburger Menu -->
+      <button
+        id="btn-menu"
+        type="button"
+        aria-label="Открыть меню"
+        class="w-10 h-10 rounded-full flex items-center justify-center text-gpt-text dark:text-gpt-darkText hover:bg-black/[0.05] dark:hover:bg-white/[0.08] active:scale-95 transition"
+      >
+        <svg class="w-[22px] h-[22px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="9" x2="20" y2="9" />
+          <line x1="4" y1="15" x2="14" y2="15" />
+        </svg>
+      </button>
+
+      <!-- Center: Compact Model Selector Button -->
+      <button
+        id="btn-model"
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded="false"
+        class="flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-black/[0.04] dark:hover:bg-white/[0.07] active:scale-[0.97] transition"
+      >
+        <span id="selected-model-label" class="text-[17px] font-semibold tracking-[-0.015em] text-gpt-text dark:text-gpt-darkText">
+          MicroGPT
+        </span>
+        <svg class="w-4 h-4 text-gpt-muted dark:text-gpt-darkMuted mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
+      </button>
+
+      <!-- Right: New Chat + Temporary Chat Toggle -->
+      <div class="flex items-center gap-0.5">
+        <button
+          id="btn-new-chat"
+          type="button"
+          aria-label="Новый чат"
+          title="Новый чат"
+          class="w-10 h-10 rounded-full flex items-center justify-center text-gpt-text dark:text-gpt-darkText hover:bg-black/[0.05] dark:hover:bg-white/[0.08] active:scale-95 transition"
+        >
+          <svg class="w-[20px] h-[20px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" />
+            <path d="M18.5 3.5a2.121 2.121 0 0 1 3 3L12 16l-4 1 1-4 9.5-9.5z" />
+          </svg>
+        </button>
+
+        <button
+          id="btn-temp-chat"
+          type="button"
+          aria-pressed="false"
+          aria-label="Временный чат"
+          title="Временный чат"
+          class="w-10 h-10 rounded-full flex items-center justify-center text-gpt-text dark:text-gpt-darkText hover:bg-black/[0.05] dark:hover:bg-white/[0.08] active:scale-95 transition"
+        >
+          <svg id="temp-chat-icon" class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.5" stroke-dasharray="3.2 3.2" />
+            <path d="M9.5 15.2l.8-2.6 4.1-4.1a1.2 1.2 0 0 1 1.7 1.7l-4.1 4.1-2.5.9z" class="hidden" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Temporary Chat Subtle Banner -->
+    <div id="temp-banner" class="hidden px-4 py-1.5 bg-gpt-surface dark:bg-gpt-darkSurface border-y border-gpt-border dark:border-gpt-darkBorder text-center shrink-0">
+      <p class="text-[12.5px] font-medium text-gpt-text dark:text-gpt-darkText">Временный чат</p>
+      <p class="text-[11px] text-gpt-muted dark:text-gpt-darkMuted">Этот чат не появится в истории и не будет сохранён</p>
+    </div>
+
+    <!-- ==================== 2. MAIN CONTENT AREA ==================== -->
+    <main id="chat-area" class="flex-1 overflow-y-auto chat-scroll px-4 flex flex-col min-h-0">
+      <!-- Empty State -->
+      <div id="empty-state" class="flex-1 flex flex-col items-center justify-center py-6 px-2 text-center select-none">
+        <h1 class="text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-gpt-text dark:text-gpt-darkText mb-6">
+          Чем я могу помочь?
+        </h1>
+
+        <!-- Clean Pill-Shaped Suggestion Chips -->
+        <div class="w-full max-w-[340px] flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-prompt="Создать изображение: "
+            class="suggestion-chip inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gpt-bg dark:bg-gpt-darkBg border border-gpt-border dark:border-gpt-darkBorder hover:bg-gpt-surface dark:hover:bg-gpt-darkSurface active:scale-[0.97] text-[13.5px] font-medium text-gpt-text dark:text-gpt-darkText transition"
+          >
+            <svg class="w-4 h-4 text-[#10A37F]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <polyline points="21 15 16 10 5 21" />
+            </svg>
+            <span>Создать изображение</span>
+          </button>
+
+          <button
+            type="button"
+            data-prompt="Помоги написать "
+            class="suggestion-chip inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gpt-bg dark:bg-gpt-darkBg border border-gpt-border dark:border-gpt-darkBorder hover:bg-gpt-surface dark:hover:bg-gpt-darkSurface active:scale-[0.97] text-[13.5px] font-medium text-gpt-text dark:text-gpt-darkText transition"
+          >
+            <svg class="w-4 h-4 text-[#D946EF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+            </svg>
+            <span>Помочь с написанием</span>
+          </button>
+
+          <button
+            type="button"
+            data-prompt="Кратко изложи следующий текст: "
+            class="suggestion-chip inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gpt-bg dark:bg-gpt-darkBg border border-gpt-border dark:border-gpt-darkBorder hover:bg-gpt-surface dark:hover:bg-gpt-darkSurface active:scale-[0.97] text-[13.5px] font-medium text-gpt-text dark:text-gpt-darkText transition"
+          >
+            <svg class="w-4 h-4 text-[#F59E0B]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="16" y2="12" />
+              <line x1="4" y1="18" x2="12" y2="18" />
+            </svg>
+            <span>Кратко изложить</span>
+          </button>
+
+          <button
+            type="button"
+            data-prompt="Проанализируй данные: "
+            class="suggestion-chip inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gpt-bg dark:bg-gpt-darkBg border border-gpt-border dark:border-gpt-darkBorder hover:bg-gpt-surface dark:hover:bg-gpt-darkSurface active:scale-[0.97] text-[13.5px] font-medium text-gpt-text dark:text-gpt-darkText transition"
+          >
+            <svg class="w-4 h-4 text-[#3B82F6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="20" x2="18" y2="10" />
+              <line x1="12" y1="20" x2="12" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+            <span>Анализ данных</span>
+          </button>
+
+          <button
+            type="button"
+            data-prompt="Давай проведём мозговой штурм на тему: "
+            class="suggestion-chip inline-flex items-center gap-2 px-3.5 py-2.5 rounded-full bg-gpt-bg dark:bg-gpt-darkBg border border-gpt-border dark:border-gpt-darkBorder hover:bg-gpt-surface dark:hover:bg-gpt-darkSurface active:scale-[0.97] text-[13.5px] font-medium text-gpt-text dark:text-gpt-darkText transition"
+          >
+            <svg class="w-4 h-4 text-[#F97316]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 18h6" />
+              <path d="M10 22h4" />
+              <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z" />
+            </svg>
+            <span>Мозговой штурм</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- User-only Message Thread (no fake AI responses) -->
+      <div id="messages-list" class="hidden flex-col gap-3 py-4"></div>
+    </main>
+
+    <!-- ==================== 3. FLOATING BOTTOM COMPOSER ==================== -->
+    <footer class="safe-bottom relative z-20 px-3 pt-1.5 shrink-0">
+      <div class="rounded-[26px] bg-gpt-surface dark:bg-gpt-darkSurface border border-gpt-border/60 dark:border-gpt-darkBorder/60 px-2 py-1.5 flex items-end gap-1.5 theme-smooth">
+        <!-- Left: Plus Attachment Button -->
+        <button
+          id="btn-attach"
+          type="button"
+          aria-label="Прикрепить"
+          class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-gpt-text dark:text-gpt-darkText hover:bg-black/[0.06] dark:hover:bg-white/[0.1] active:scale-95 transition"
+        >
+          <svg class="w-[21px] h-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="12" y1="5" x2="12" y2="19" />
+            <line x1="5" y1="12" x2="19" y2="12" />
+          </svg>
+        </button>
+
+        <!-- Center: Auto-growing Textarea -->
+        <textarea
+          id="composer-input"
+          rows="1"
+          placeholder="Спросить что угодно"
+          class="composer-input flex-1 bg-transparent py-2 px-1 text-[16px] text-gpt-text dark:text-gpt-darkText placeholder:text-gpt-muted dark:placeholder:text-gpt-darkMuted focus:outline-none"
+        ></textarea>
+
+        <!-- Right: Microphone Icon -->
+        <button
+          id="btn-mic"
+          type="button"
+          aria-label="Голосовой ввод"
+          class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center text-gpt-muted dark:text-gpt-darkMuted hover:text-gpt-text dark:hover:text-gpt-darkText hover:bg-black/[0.06] dark:hover:bg-white/[0.1] active:scale-95 transition"
+        >
+          <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+        </button>
+
+        <!-- Right: Voice Mode Waveform / Send Up-Arrow Button -->
+        <button
+          id="btn-primary-action"
+          type="button"
+          aria-label="Голосовой режим"
+          class="w-9 h-9 rounded-full shrink-0 flex items-center justify-center bg-gpt-text dark:bg-gpt-darkText text-gpt-bg dark:text-gpt-darkBg active:scale-90 transition-transform"
+        >
+          <!-- Waveform Icon (default) -->
+          <svg id="icon-voice" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="5" y1="10" x2="5" y2="14" />
+            <line x1="9.5" y1="6" x2="9.5" y2="18" />
+            <line x1="14.5" y1="4" x2="14.5" y2="20" />
+            <line x1="19" y1="9" x2="19" y2="15" />
+          </svg>
+          <!-- Up Arrow Send Icon (shown when text entered) -->
+          <svg id="icon-send" class="hidden w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5" />
+            <polyline points="6 11 12 5 18 11" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Subtle Home Indicator (desktop preview only) -->
+      <div class="hidden sm:flex justify-center pt-2.5">
+        <div class="w-[128px] h-[4.5px] rounded-full bg-black/15 dark:bg-white/20"></div>
+      </div>
+    </footer>
+
+    <!-- ==================== 4. SLIDE-OUT SIDEBAR DRAWER ==================== -->
+    <div id="drawer-backdrop" class="hidden absolute inset-0 bg-black/35 backdrop-blur-[1px] z-40 opacity-0 transition-opacity duration-250"></div>
+
+    <aside
+      id="drawer"
+      aria-label="Меню навигации"
+      class="absolute inset-y-0 left-0 w-[82%] max-w-[300px] bg-gpt-sidebar dark:bg-gpt-darkSidebar border-r border-gpt-border dark:border-gpt-darkBorder z-50 flex flex-col -translate-x-full transition-transform duration-250 ease-out shadow-2xl theme-smooth"
+    >
+      <!-- Search Bar -->
+      <div class="safe-top px-3 pb-3">
+        <div class="flex items-center gap-2 px-3 py-2 rounded-full bg-gpt-surface dark:bg-gpt-darkSurface">
+          <svg class="w-4 h-4 text-gpt-muted dark:text-gpt-darkMuted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="text"
+            placeholder="Поиск"
+            class="w-full bg-transparent text-[14.5px] text-gpt-text dark:text-gpt-darkText placeholder:text-gpt-muted dark:placeholder:text-gpt-darkMuted focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <!-- Minimal Navigation Items -->
+      <nav class="px-2 space-y-0.5">
+        <button
+          id="nav-new-chat"
+          type="button"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] active:scale-[0.99] transition text-[15px] font-medium text-gpt-text dark:text-gpt-darkText"
+        >
+          <span class="w-7 h-7 rounded-full border border-gpt-border dark:border-gpt-darkBorder bg-gpt-bg dark:bg-gpt-darkBg flex items-center justify-center shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </span>
+          <span>ChatGPT</span>
+        </button>
+
+        <button
+          id="nav-explore-gpt"
+          type="button"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] active:scale-[0.99] transition text-[15px] font-medium text-gpt-text dark:text-gpt-darkText"
+        >
+          <span class="w-7 h-7 rounded-full flex items-center justify-center shrink-0 text-gpt-muted dark:text-gpt-darkMuted">
+            <svg class="w-[19px] h-[19px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="3" y="14" width="7" height="7" rx="1.5" />
+              <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            </svg>
+          </span>
+          <span>Обзор GPT</span>
+        </button>
+      </nav>
+
+      <!-- Clean Empty Chat History Section -->
+      <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
+        <p class="text-[13.5px] text-gpt-muted dark:text-gpt-darkMuted leading-snug">
+          Здесь будут отображаться ваши чаты
+        </p>
+      </div>
+
+      <!-- Bottom Bar: Theme Toggle ONLY (NO fake account/profile) -->
+      <div class="safe-bottom px-3 pt-3 border-t border-gpt-border dark:border-gpt-darkBorder">
+        <button
+          id="btn-theme-toggle"
+          type="button"
+          class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl hover:bg-black/[0.05] dark:hover:bg-white/[0.07] transition text-[14.5px] font-medium text-gpt-text dark:text-gpt-darkText"
+        >
+          <span>Тёмная тема</span>
+          <span class="w-11 h-6 rounded-full bg-black/[0.14] dark:bg-gpt-darkText relative transition-colors">
+            <span class="absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white dark:bg-gpt-darkSidebar shadow-sm transition-transform duration-200 dark:translate-x-5"></span>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== 5. BOTTOM SHEET: MODEL PICKER ==================== -->
+    <div id="model-backdrop" class="hidden absolute inset-0 bg-black/35 backdrop-blur-[1px] z-40 opacity-0 transition-opacity duration-200"></div>
+
+    <div
+      id="model-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Выбор модели"
+      class="hidden absolute inset-x-0 bottom-0 z-50 rounded-t-[28px] bg-gpt-bg dark:bg-gpt-darkSurface border-t border-gpt-border dark:border-gpt-darkBorder shadow-[0_-10px_40px_rgba(0,0,0,0.14)] safe-bottom"
+    >
+      <div class="flex justify-center pt-2.5 pb-1">
+        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/25"></div>
+      </div>
+      <div class="px-5 pt-2 pb-2">
+        <h3 class="text-[13px] font-semibold uppercase tracking-[0.04em] text-gpt-muted dark:text-gpt-darkMuted">
+          Модель
+        </h3>
+      </div>
+      <div id="model-options" class="px-3 pb-3 space-y-1"></div>
+    </div>
+
+    <!-- ==================== 6. BOTTOM SHEET: ATTACHMENTS ==================== -->
+    <div id="attach-backdrop" class="hidden absolute inset-0 bg-black/35 backdrop-blur-[1px] z-40 opacity-0 transition-opacity duration-200"></div>
+
+    <div
+      id="attach-sheet"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Вложения и инструменты"
+      class="hidden absolute inset-x-0 bottom-0 z-50 rounded-t-[28px] bg-gpt-bg dark:bg-gpt-darkSurface border-t border-gpt-border dark:border-gpt-darkBorder shadow-[0_-10px_40px_rgba(0,0,0,0.14)] safe-bottom"
+    >
+      <div class="flex justify-center pt-2.5 pb-2">
+        <div class="w-9 h-1 rounded-full bg-black/15 dark:bg-white/25"></div>
+      </div>
+
+      <!-- Top 3 Quick Action Tiles -->
+      <div class="px-4 pb-3 grid grid-cols-3 gap-2.5">
+        <button type="button" class="attach-action flex flex-col items-center justify-center gap-2 py-4 rounded-2xl bg-gpt-surface dark:bg-white/[0.07] hover:brightness-95 active:scale-[0.97] transition">
+          <svg class="w-6 h-6 text-gpt-text dark:text-gpt-darkText" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+            <circle cx="12" cy="13" r="4" />
+          </svg>
+          <span class="text-[12.5px] font-medium text-gpt-text dark:text-gpt-darkText">Камера</span>
+        </button>
+
+        <button type="button" class="attach-action flex flex-col items-center justify-center gap-2 py-4 rounded-2xl bg-gpt-surface dark:bg-white/[0.07] hover:brightness-95 active:scale-[0.97] transition">
+          <svg class="w-6 h-6 text-gpt-text dark:text-gpt-darkText" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3" />
+            <circle cx="8.5" cy="8.5" r="1.5" />
+            <polyline points="21 15 16 10 5 21" />
+          </svg>
+          <span class="text-[12.5px] font-medium text-gpt-text dark:text-gpt-darkText">Фотографии</span>
+        </button>
+
+        <button type="button" class="attach-action flex flex-col items-center justify-center gap-2 py-4 rounded-2xl bg-gpt-surface dark:bg-white/[0.07] hover:brightness-95 active:scale-[0.97] transition">
+          <svg class="w-6 h-6 text-gpt-text dark:text-gpt-darkText" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <polyline points="14 2 14 8 20 8" />
+          </svg>
+          <span class="text-[12.5px] font-medium text-gpt-text dark:text-gpt-darkText">Файлы</span>
+        </button>
+      </div>
+
+      <!-- Tool Rows -->
+      <div class="px-3 pb-3 border-t border-gpt-border dark:border-gpt-darkBorder pt-2 space-y-0.5">
+        <button type="button" class="attach-action w-full flex items-center gap-3.5 px-3 py-3 rounded-xl hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.99] transition text-left">
+          <svg class="w-5 h-5 text-gpt-text dark:text-gpt-darkText shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10" />
+            <line x1="2" y1="12" x2="22" y2="12" />
+            <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
+          </svg>
+          <span class="text-[15px] font-medium text-gpt-text dark:text-gpt-darkText">Поиск в интернете</span>
+        </button>
+
+        <button type="button" class="attach-action w-full flex items-center gap-3.5 px-3 py-3 rounded-xl hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.99] transition text-left">
+          <svg class="w-5 h-5 text-gpt-text dark:text-gpt-darkText shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+            <path d="M11 8v6M8 11h6" />
+          </svg>
+          <span class="text-[15px] font-medium text-gpt-text dark:text-gpt-darkText">Глубокое исследование</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ==================== 7. VOICE MODE OVERLAY ==================== -->
+    <div id="voice-overlay" class="hidden absolute inset-0 z-50 bg-gpt-bg dark:bg-gpt-darkBg flex flex-col items-center justify-between px-6 py-8 theme-smooth">
+      <div class="safe-top w-full flex items-center justify-center">
+        <span id="voice-status" class="text-[14px] font-medium text-gpt-muted dark:text-gpt-darkMuted">
+          Слушаю...
+        </span>
+      </div>
+
+      <!-- Pulsing Orb -->
+      <div class="flex-1 flex items-center justify-center">
+        <div id="voice-orb" class="voice-orb w-44 h-44 rounded-full bg-gpt-text dark:bg-gpt-darkText transition-all duration-300"></div>
+      </div>
+
+      <!-- Voice Controls: Mute & Close -->
+      <div class="safe-bottom w-full flex items-center justify-between max-w-[260px] pb-2">
+        <button
+          id="btn-voice-mute"
+          type="button"
+          aria-pressed="false"
+          aria-label="Выключить микрофон"
+          class="w-14 h-14 rounded-full bg-gpt-surface dark:bg-gpt-darkSurface text-gpt-text dark:text-gpt-darkText flex items-center justify-center hover:brightness-95 active:scale-95 transition"
+        >
+          <svg id="voice-mic-on" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z" />
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+          <svg id="voice-mic-off" class="hidden w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="1" y1="1" x2="23" y2="23" />
+            <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6" />
+            <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23" />
+            <line x1="12" y1="19" x2="12" y2="22" />
+          </svg>
+        </button>
+
+        <button
+          id="btn-voice-close"
+          type="button"
+          aria-label="Закрыть голосовой режим"
+          class="w-14 h-14 rounded-full bg-gpt-text dark:bg-gpt-darkText text-gpt-bg dark:text-gpt-darkBg flex items-center justify-center hover:opacity-90 active:scale-95 transition"
+        >
+          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18" />
+            <line x1="18" y1="6" x2="6" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const MODELS = [
+        { id: 'gpt-nano', label: 'Gpt NANO', title: 'Gpt NANO', subtitle: 'Быстрая и компактная' },
+        { id: 'micro-gpt', label: 'MicroGPT', title: 'MicroGPT', subtitle: 'Сбалансированная' },
+        { id: 'mini-gpt', label: 'mini gpt', title: 'mini gpt', subtitle: 'Максимальная точность' },
+      ];
+
+      let selectedModelId = 'micro-gpt';
+      let isTempChat = false;
+      let isDark = false;
+      let isVoiceMuted = false;
+
+      const el = {
+        btnMenu: document.getElementById('btn-menu'),
+        drawer: document.getElementById('drawer'),
+        drawerBackdrop: document.getElementById('drawer-backdrop'),
+        navNewChat: document.getElementById('nav-new-chat'),
+        navExploreGpt: document.getElementById('nav-explore-gpt'),
+        btnThemeToggle: document.getElementById('btn-theme-toggle'),
+
+        btnModel: document.getElementById('btn-model'),
+        selectedModelLabel: document.getElementById('selected-model-label'),
+        modelSheet: document.getElementById('model-sheet'),
+        modelBackdrop: document.getElementById('model-backdrop'),
+        modelOptions: document.getElementById('model-options'),
+
+        btnNewChat: document.getElementById('btn-new-chat'),
+        btnTempChat: document.getElementById('btn-temp-chat'),
+        tempBanner: document.getElementById('temp-banner'),
+
+        chatArea: document.getElementById('chat-area'),
+        emptyState: document.getElementById('empty-state'),
+        messagesList: document.getElementById('messages-list'),
+
+        btnAttach: document.getElementById('btn-attach'),
+        attachSheet: document.getElementById('attach-sheet'),
+        attachBackdrop: document.getElementById('attach-backdrop'),
+
+        input: document.getElementById('composer-input'),
+        btnPrimary: document.getElementById('btn-primary-action'),
+        iconVoice: document.getElementById('icon-voice'),
+        iconSend: document.getElementById('icon-send'),
+
+        voiceOverlay: document.getElementById('voice-overlay'),
+        voiceOrb: document.getElementById('voice-orb'),
+        voiceStatus: document.getElementById('voice-status'),
+        btnVoiceMute: document.getElementById('btn-voice-mute'),
+        btnVoiceClose: document.getElementById('btn-voice-close'),
+        voiceMicOn: document.getElementById('voice-mic-on'),
+        voiceMicOff: document.getElementById('voice-mic-off'),
+      };
+
+      // Render Model Picker Sheet
+      function renderModels() {
+        el.modelOptions.innerHTML = MODELS.map((m) => {
+          const active = m.id === selectedModelId;
+          return `
+            <button
+              type="button"
+              data-model-id="${m.id}"
+              class="model-row w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-left transition active:scale-[0.99] ${
+                active ? 'bg-gpt-surface dark:bg-white/[0.08]' : 'hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
+              }"
+            >
+              <div>
+                <div class="text-[15.5px] font-medium text-gpt-text dark:text-gpt-darkText leading-snug">${m.title}</div>
+                <div class="text-[12.5px] text-gpt-muted dark:text-gpt-darkMuted mt-0.5">${m.subtitle}</div>
+              </div>
+              <div class="w-6 h-6 flex items-center justify-center shrink-0">
+                ${
+                  active
+                    ? `<svg class="w-5 h-5 text-gpt-text dark:text-gpt-darkText" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12" /></svg>`
+                    : ''
+                }
+              </div>
+            </button>
+          `;
+        }).join('');
+
+        el.modelOptions.querySelectorAll('.model-row').forEach((row) => {
+          row.addEventListener('click', () => {
+            selectedModelId = row.dataset.modelId;
+            const model = MODELS.find((m) => m.id === selectedModelId);
+            el.selectedModelLabel.textContent = model.label;
+            renderModels();
+            closeSheet(el.modelSheet, el.modelBackdrop);
+          });
+        });
+      }
+
+      // Generic Bottom Sheet helpers
+      function openSheet(sheet, backdrop) {
+        backdrop.classList.remove('hidden');
+        sheet.classList.remove('hidden');
+        sheet.classList.add('sheet-open');
+        requestAnimationFrame(() => backdrop.classList.remove('opacity-0'));
+      }
+
+      function closeSheet(sheet, backdrop) {
+        backdrop.classList.add('opacity-0');
+        sheet.classList.add('hidden');
+        sheet.classList.remove('sheet-open');
+        setTimeout(() => backdrop.classList.add('hidden'), 180);
+      }
+
+      // Drawer controls
+      function openDrawer() {
+        el.drawerBackdrop.classList.remove('hidden');
+        requestAnimationFrame(() => {
+          el.drawerBackdrop.classList.remove('opacity-0');
+          el.drawer.classList.remove('-translate-x-full');
+        });
+      }
+
+      function closeDrawer() {
+        el.drawerBackdrop.classList.add('opacity-0');
+        el.drawer.classList.add('-translate-x-full');
+        setTimeout(() => el.drawerBackdrop.classList.add('hidden'), 240);
+      }
+
+      // Composer auto-resize & Voice/Send toggle
+      function syncComposer() {
+        el.input.style.height = 'auto';
+        el.input.style.height = Math.min(el.input.scrollHeight, 140) + 'px';
+
+        const hasText = el.input.value.trim().length > 0;
+        el.iconVoice.classList.toggle('hidden', hasText);
+        el.iconSend.classList.toggle('hidden', !hasText);
+        el.btnPrimary.setAttribute('aria-label', hasText ? 'Отправить' : 'Голосовой режим');
+      }
+
+      // Append user-only bubble (no fake AI response)
+      function appendUserMessage(text) {
+        el.emptyState.classList.add('hidden');
+        el.messagesList.classList.remove('hidden');
+        el.messagesList.classList.add('flex');
+
+        const bubble = document.createElement('div');
+        bubble.className = 'msg-enter self-end max-w-[82%] px-4 py-2.5 rounded-[22px] rounded-br-[6px] bg-gpt-surface dark:bg-gpt-darkSurface text-[15.5px] leading-snug text-gpt-text dark:text-gpt-darkText whitespace-pre-wrap break-words';
+        bubble.textContent = text;
+        el.messagesList.appendChild(bubble);
+
+        el.chatArea.scrollTop = el.chatArea.scrollHeight;
+      }
+
+      function resetChat() {
+        el.messagesList.innerHTML = '';
+        el.messagesList.classList.add('hidden');
+        el.messagesList.classList.remove('flex');
+        el.emptyState.classList.remove('hidden');
+        el.input.value = '';
+        syncComposer();
+      }
+
+      function toggleTempChat() {
+        isTempChat = !isTempChat;
+        el.btnTempChat.setAttribute('aria-pressed', String(isTempChat));
+        el.tempBanner.classList.toggle('hidden', !isTempChat);
+        el.btnTempChat.classList.toggle('bg-gpt-surface', isTempChat);
+        el.btnTempChat.classList.toggle('dark:bg-gpt-darkSurface', isTempChat);
+      }
+
+      // Voice Mode Overlay controls
+      function openVoiceMode() {
+        isVoiceMuted = false;
+        el.voiceOrb.classList.remove('muted');
+        el.voiceStatus.textContent = 'Слушаю...';
+        el.voiceMicOn.classList.remove('hidden');
+        el.voiceMicOff.classList.add('hidden');
+        el.voiceOverlay.classList.remove('hidden');
+      }
+
+      function closeVoiceMode() {
+        el.voiceOverlay.classList.add('hidden');
+      }
+
+      function toggleVoiceMute() {
+        isVoiceMuted = !isVoiceMuted;
+        el.btnVoiceMute.setAttribute('aria-pressed', String(isVoiceMuted));
+        el.voiceOrb.classList.toggle('muted', isVoiceMuted);
+        el.voiceStatus.textContent = isVoiceMuted ? 'Микрофон выключен' : 'Слушаю...';
+        el.voiceMicOn.classList.toggle('hidden', isVoiceMuted);
+        el.voiceMicOff.classList.toggle('hidden', !isVoiceMuted);
+      }
+
+      // Event Listeners
+      el.btnMenu.addEventListener('click', openDrawer);
+      el.drawerBackdrop.addEventListener('click', closeDrawer);
+      el.navNewChat.addEventListener('click', () => {
+        closeDrawer();
+        resetChat();
+      });
+      el.navExploreGpt.addEventListener('click', closeDrawer);
+
+      el.btnThemeToggle.addEventListener('click', () => {
+        isDark = !isDark;
+        document.documentElement.classList.toggle('dark', isDark);
+      });
+
+      el.btnModel.addEventListener('click', () => openSheet(el.modelSheet, el.modelBackdrop));
+      el.modelBackdrop.addEventListener('click', () => closeSheet(el.modelSheet, el.modelBackdrop));
+
+      el.btnAttach.addEventListener('click', () => openSheet(el.attachSheet, el.attachBackdrop));
+      el.attachBackdrop.addEventListener('click', () => closeSheet(el.attachSheet, el.attachBackdrop));
+      el.attachSheet.querySelectorAll('.attach-action').forEach((btn) => {
+        btn.addEventListener('click', () => closeSheet(el.attachSheet, el.attachBackdrop));
+      });
+
+      el.btnNewChat.addEventListener('click', resetChat);
+      el.btnTempChat.addEventListener('click', toggleTempChat);
+
+      // Suggestion chips insert text without generating fake AI replies
+      document.querySelectorAll('.suggestion-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          el.input.value = chip.dataset.prompt;
+          el.input.focus();
+          syncComposer();
+        });
+      });
+
+      el.input.addEventListener('input', syncComposer);
+      el.input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          const text = el.input.value.trim();
+          if (text) {
+            appendUserMessage(text);
+            el.input.value = '';
+            syncComposer();
+          }
+        }
+      });
+
+      el.btnPrimary.addEventListener('click', () => {
+        const text = el.input.value.trim();
+        if (text) {
+          appendUserMessage(text);
+          el.input.value = '';
+          syncComposer();
+        } else {
+          openVoiceMode();
+        }
+      });
+
+      el.btnVoiceMute.addEventListener('click', toggleVoiceMute);
+      el.btnVoiceClose.addEventListener('click', closeVoiceMode);
+
+      // Init
+      renderModels();
+      syncComposer();
+    })();
+  </script>
+</body>
+</html>
