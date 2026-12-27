@@ -60,7 +60,6 @@ def main():
     model = MicroGPTModel(cfg).to(device)
     print(f"{cfg.name}: {sum(x.numel() for x in model.parameters()):,} parameters")
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, betas=(0.9,0.95), weight_decay=0.1)
-    scaler = torch.amp.GradScaler("cuda", enabled=torch.cuda.is_available() and torch.cuda.get_device_capability()[0] < 8)
     start_step, best_val = 0, float("inf")
     checkpoint = out / "latest.pt"
     if args.resume and checkpoint.exists():
