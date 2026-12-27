@@ -1,4 +1,4 @@
-"""Resumable next-token pretraining. Run on a CUDA GPU for meaningful training."""
+"""Resumable next-token pretraining with PyTorch on CPU or CUDA."""
 import argparse, hashlib, json, math, random, shutil, time
 from pathlib import Path
 import numpy as np
@@ -46,9 +46,8 @@ def main():
     args = p.parse_args()
 
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
-    if not torch.cuda.is_available():
-        raise SystemExit("CUDA GPU not detected. Use a GPU runtime for full training.")
-    device = "cuda"
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    print(f"PyTorch device: {device}", flush=True)
     cfg = MODEL_CONFIGS[args.model]
     out = Path(args.out_dir or f"outputs/{args.model}")
     out.mkdir(parents=True, exist_ok=True)
@@ -85,7 +84,11 @@ def main():
         loss_value = 0.0
         for _ in range(args.grad_accum):
             x, y = get_batch(train, args.batch_size, cfg.context_length, device)
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=torch.cuda.is_bf16_supported()):
+            if device == "cuda" and torch.cuda.is_bf16_supported():
+                with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                    _, loss = model(x, y)
+                    loss = loss / args.grad_accum
+            else:
                 _, loss = model(x, y)
                 loss = loss / args.grad_accum
             loss.backward()
