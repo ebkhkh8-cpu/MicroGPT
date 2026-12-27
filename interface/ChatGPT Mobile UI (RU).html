@@ -429,12 +429,12 @@
         </button>
       </nav>
 
-      <!-- Clean Empty Chat History Section -->
-      <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
-        <p class="text-[13.5px] text-gpt-muted dark:text-gpt-darkMuted leading-snug">
-          Здесь будут отображаться ваши чаты
-        </p>
-      </div>
+      <!-- Saved local chat history -->
+      <section class="flex-1 min-h-0 overflow-y-auto px-2 pt-4">
+        <div class="px-3 pb-2 text-[12px] font-semibold text-gpt-muted dark:text-gpt-darkMuted">Ваши чаты</div>
+        <div id="chat-history-list" class="space-y-1"></div>
+        <p id="chat-history-empty" class="hidden px-3 py-4 text-[13px] text-gpt-muted dark:text-gpt-darkMuted">Здесь пока нет сохранённых чатов</p>
+      </section>
 
       <!-- Bottom Bar: Theme Toggle ONLY (NO fake account/profile) -->
       <div class="safe-bottom px-3 pt-3 border-t border-gpt-border dark:border-gpt-darkBorder">
@@ -599,6 +599,9 @@
       let isTempChat = false;
       let isDark = false;
       let isVoiceMuted = false;
+      const HISTORY_KEY = 'microgpt.localChats.v1';
+      let chats = loadChats();
+      let activeChatId = null;
 
       const el = {
         btnMenu: document.getElementById('btn-menu'),
@@ -606,6 +609,8 @@
         drawerBackdrop: document.getElementById('drawer-backdrop'),
         navNewChat: document.getElementById('nav-new-chat'),
         navExploreGpt: document.getElementById('nav-explore-gpt'),
+        chatHistoryList: document.getElementById('chat-history-list'),
+        chatHistoryEmpty: document.getElementById('chat-history-empty'),
         btnThemeToggle: document.getElementById('btn-theme-toggle'),
 
         btnModel: document.getElementById('btn-model'),
@@ -719,25 +724,128 @@
         el.btnPrimary.setAttribute('aria-label', hasText ? 'Отправить' : 'Голосовой режим');
       }
 
-      // Append user-only bubble (no fake AI response)
-      function appendUserMessage(text) {
-        el.emptyState.classList.add('hidden');
-        el.messagesList.classList.remove('hidden');
-        el.messagesList.classList.add('flex');
+      // All conversations are stored only in this browser/WebView on this device.
+      function loadChats() {
+        try {
+          const value = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+          return Array.isArray(value) ? value.filter(c => c && c.id && Array.isArray(c.messages)) : [];
+        } catch (_) { return []; }
+      }
 
-        const bubble = document.createElement('div');
-        bubble.className = 'msg-enter self-end max-w-[82%] px-4 py-2.5 rounded-[22px] rounded-br-[6px] bg-gpt-surface dark:bg-gpt-darkSurface text-[15.5px] leading-snug text-gpt-text dark:text-gpt-darkText whitespace-pre-wrap break-words';
-        bubble.textContent = text;
-        el.messagesList.appendChild(bubble);
+      function saveChats() {
+        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(chats)); }
+        catch (error) { console.error('Не удалось сохранить историю чатов:', error); }
+        renderChatHistory();
+      }
 
+      function makeChatId() {
+        return (globalThis.crypto && crypto.randomUUID) ? crypto.randomUUID() :
+          'chat-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      }
+
+      function createChat() {
+        const now = Date.now();
+        const chat = { id: makeChatId(), title: 'Новый чат', createdAt: now, updatedAt: now, messages: [] };
+        chats.unshift(chat);
+        activeChatId = chat.id;
+        saveChats();
+        renderActiveChat();
+        closeDrawer();
+      }
+
+      function renderChatHistory() {
+        el.chatHistoryList.innerHTML = '';
+        const sorted = [...chats].sort((a,b) => b.updatedAt - a.updatedAt);
+        el.chatHistoryEmpty.classList.toggle('hidden', sorted.length > 0);
+        sorted.forEach(chat => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-1 rounded-xl ' +
+            (chat.id === activeChatId ? 'bg-black/[0.07] dark:bg-white/[0.09]' : 'hover:bg-black/[0.04] dark:hover:bg-white/[0.05]');
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'min-w-0 flex-1 text-left px-3 py-2.5 text-[13.5px] text-gpt-text dark:text-gpt-darkText truncate';
+          open.textContent = chat.title || 'Новый чат';
+          open.addEventListener('click', () => { activeChatId = chat.id; renderActiveChat(); renderChatHistory(); closeDrawer(); });
+          const rename = document.createElement('button');
+          rename.type = 'button'; rename.title = 'Переименовать чат';
+          rename.className = 'w-8 h-8 shrink-0 rounded-lg text-gpt-muted hover:bg-black/[0.07] dark:hover:bg-white/[0.08]';
+          rename.textContent = '✎';
+          rename.addEventListener('click', () => {
+            const title = prompt('Название чата:', chat.title || '');
+            if (title && title.trim()) { chat.title = title.trim().slice(0, 80); chat.updatedAt = Date.now(); saveChats(); }
+          });
+          const remove = document.createElement('button');
+          remove.type = 'button'; remove.title = 'Удалить чат';
+          remove.className = 'w-8 h-8 shrink-0 rounded-lg text-gpt-muted hover:text-red-500 hover:bg-black/[0.07] dark:hover:bg-white/[0.08]';
+          remove.textContent = '×';
+          remove.addEventListener('click', () => {
+            if (!confirm('Удалить этот чат?')) return;
+            chats = chats.filter(c => c.id !== chat.id);
+            if (activeChatId === chat.id) {
+              activeChatId = chats[0]?.id || null;
+              if (!activeChatId) createChat();
+              else renderActiveChat();
+            }
+            saveChats();
+          });
+          row.append(open, rename, remove);
+          el.chatHistoryList.appendChild(row);
+        });
+      }
+
+      function renderActiveChat() {
+        const chat = chats.find(c => c.id === activeChatId);
+        el.messagesList.innerHTML = '';
+        const hasMessages = !!chat && chat.messages.length > 0;
+        el.emptyState.classList.toggle('hidden', hasMessages);
+        el.messagesList.classList.toggle('hidden', !hasMessages);
+        el.messagesList.classList.toggle('flex', hasMessages);
+        if (chat) chat.messages.forEach(message => appendMessageBubble(message, false));
+        el.input.value = '';
+        syncComposer();
         el.chatArea.scrollTop = el.chatArea.scrollHeight;
       }
 
+      function appendMessageBubble(message, animate = true) {
+        el.emptyState.classList.add('hidden');
+        el.messagesList.classList.remove('hidden');
+        el.messagesList.classList.add('flex');
+        const bubble = document.createElement('div');
+        const isUser = message.role === 'user';
+        bubble.className = (animate ? 'msg-enter ' : '') +
+          (isUser ? 'self-end max-w-[82%] rounded-[22px] rounded-br-[6px] bg-gpt-surface dark:bg-gpt-darkSurface' :
+            'self-start max-w-[92%]') +
+          ' px-4 py-2.5 text-[15.5px] leading-snug text-gpt-text dark:text-gpt-darkText whitespace-pre-wrap break-words';
+        bubble.textContent = message.content;
+        el.messagesList.appendChild(bubble);
+        el.chatArea.scrollTop = el.chatArea.scrollHeight;
+      }
+
+      function appendUserMessage(text) {
+        if (!isTempChat) {
+          if (!activeChatId || !chats.some(c => c.id === activeChatId)) {
+            const now = Date.now();
+            const chat = { id: makeChatId(), title: 'Новый чат', createdAt: now, updatedAt: now, messages: [] };
+            chats.unshift(chat); activeChatId = chat.id;
+          }
+          const chat = chats.find(c => c.id === activeChatId);
+          chat.messages.push({ id: makeChatId(), role: 'user', content: text, createdAt: Date.now() });
+          if (chat.title === 'Новый чат') chat.title = text.replace(/\\s+/g, ' ').slice(0, 42);
+          chat.updatedAt = Date.now();
+          saveChats();
+        }
+        appendMessageBubble({ role: 'user', content: text });
+      }
+
       function resetChat() {
-        el.messagesList.innerHTML = '';
-        el.messagesList.classList.add('hidden');
-        el.messagesList.classList.remove('flex');
-        el.emptyState.classList.remove('hidden');
+        if (isTempChat) {
+          el.messagesList.innerHTML = '';
+          el.messagesList.classList.add('hidden');
+          el.messagesList.classList.remove('flex');
+          el.emptyState.classList.remove('hidden');
+          el.input.value = ''; syncComposer(); return;
+        }
+        createChat();
         el.input.value = '';
         syncComposer();
       }
@@ -776,10 +884,7 @@
       // Event Listeners
       el.btnMenu.addEventListener('click', openDrawer);
       el.drawerBackdrop.addEventListener('click', closeDrawer);
-      el.navNewChat.addEventListener('click', () => {
-        closeDrawer();
-        resetChat();
-      });
+      el.navNewChat.addEventListener('click', () => { resetChat(); });
       el.navExploreGpt.addEventListener('click', closeDrawer);
 
       el.btnThemeToggle.addEventListener('click', () => {
@@ -837,6 +942,10 @@
 
       // Init
       renderModels();
+      if (chats.length) { activeChatId = [...chats].sort((a,b) => b.updatedAt - a.updatedAt)[0].id; }
+      else { const now = Date.now(); const first = { id: makeChatId(), title: 'Новый чат', createdAt: now, updatedAt: now, messages: [] }; chats.push(first); activeChatId = first.id; saveChats(); }
+      renderChatHistory();
+      renderActiveChat();
       syncComposer();
     })();
   </script>
