@@ -806,6 +806,45 @@
         el.chatArea.scrollTop = el.chatArea.scrollHeight;
       }
 
+      // Local long-term memory: stays in this browser/WebView on this device.
+      const MEMORY_KEY = 'microgpt.localMemory.v1';
+
+      function loadMemory() {
+        try {
+          const value = JSON.parse(localStorage.getItem(MEMORY_KEY) || '[]');
+          return Array.isArray(value) ? value.filter(x => x && typeof x.text === 'string') : [];
+        } catch (_) { return []; }
+      }
+
+      let savedMemory = loadMemory();
+
+      function persistMemory() {
+        try { localStorage.setItem(MEMORY_KEY, JSON.stringify(savedMemory)); }
+        catch (error) { console.error('Не удалось сохранить память:', error); }
+      }
+
+      // Conservative starter extractor for explicit personal facts. More extractors can be added later.
+      function extractMemoryFact(message) {
+        const text = String(message || '').trim();
+        const dog = text.match(/у меня есть\\s+(?:(мини|маленьк\\w*)\\s+)?(йорк(?:ширский терьер)?|йоркширский терьер)\\s+(?:по имени|имя)\\s+([\\p{L}][\\p{L}-]{0,30})/iu);
+        if (dog) return 'У пользователя есть ' + (dog[1] ? dog[1].toLowerCase() + ' ' : '') +
+          dog[2].toLowerCase() + ' по имени ' + dog[3] + '.';
+        const namedPet = text.match(/у меня есть\\s+(собак\\w*|кот\\w*|пёс|пес)\\s+(?:по имени|имя)\\s+([\\p{L}][\\p{L}-]{0,30})/iu);
+        if (namedPet) return 'У пользователя есть ' + namedPet[1].toLowerCase() + ' по имени ' + namedPet[2] + '.';
+        return null;
+      }
+
+      function rememberFromMessage(message) {
+        const fact = extractMemoryFact(message);
+        if (!fact) return false;
+        const normalized = fact.toLocaleLowerCase('ru');
+        if (savedMemory.some(item => item.text.toLocaleLowerCase('ru') === normalized)) return false;
+        savedMemory.unshift({ id: makeChatId(), text: fact, createdAt: Date.now() });
+        savedMemory = savedMemory.slice(0, 200);
+        persistMemory();
+        return true;
+      }
+
       function appendMessageBubble(message, animate = true) {
         el.emptyState.classList.add('hidden');
         el.messagesList.classList.remove('hidden');
@@ -816,6 +855,12 @@
           (isUser ? 'self-end max-w-[82%] rounded-[22px] rounded-br-[6px] bg-gpt-surface dark:bg-gpt-darkSurface' :
             'self-start max-w-[92%]') +
           ' px-4 py-2.5 text-[15.5px] leading-snug text-gpt-text dark:text-gpt-darkText whitespace-pre-wrap break-words';
+        if (isUser && message.memoryUpdated) {
+          const notice = document.createElement('div');
+          notice.className = 'flex items-center justify-end gap-1 mb-1 mr-1 text-[11px] text-gpt-muted dark:text-gpt-darkMuted';
+          notice.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/><path d="M8 7h8M8 11h7"/></svg><span>Память обновлена</span>';
+          el.messagesList.appendChild(notice);
+        }
         bubble.textContent = message.content;
         el.messagesList.appendChild(bubble);
         el.chatArea.scrollTop = el.chatArea.scrollHeight;
@@ -829,7 +874,8 @@
             chats.unshift(chat); activeChatId = chat.id;
           }
           const chat = chats.find(c => c.id === activeChatId);
-          chat.messages.push({ id: makeChatId(), role: 'user', content: text, createdAt: Date.now() });
+          const memoryUpdated = rememberFromMessage(text);
+          chat.messages.push({ id: makeChatId(), role: 'user', content: text, createdAt: Date.now(), memoryUpdated });
           if (chat.title === 'Новый чат') chat.title = text.replace(/\\s+/g, ' ').slice(0, 42);
           chat.updatedAt = Date.now();
           saveChats();
@@ -851,10 +897,26 @@
       }
 
       // Small public bridge for the model integration layer.
+      window.MicroGPTMemory = {
+        getFacts: () => savedMemory.map(item => ({ ...item })),
+        getContext: () => savedMemory.map(item => item.text).join('\\n'),
+        remember: (fact) => {
+          const clean = String(fact || '').trim();
+          if (!clean || clean.length > 300) return false;
+          if (savedMemory.some(item => item.text.toLocaleLowerCase('ru') === clean.toLocaleLowerCase('ru'))) return false;
+          savedMemory.unshift({ id: makeChatId(), text: clean, createdAt: Date.now() });
+          savedMemory = savedMemory.slice(0, 200);
+          persistMemory();
+          return true;
+        },
+        clear: () => { savedMemory = []; persistMemory(); }
+      };
+
       window.MicroGPTChat = {
         getActiveChatId: () => activeChatId,
         getChats: () => chats.map(c => ({ ...c, messages: [...c.messages] })),
-        addAssistantMessage: appendAssistantMessage
+        addAssistantMessage: appendAssistantMessage,
+        getMemoryContext: () => window.MicroGPTMemory.getContext()
       };
 
       function resetChat() {
