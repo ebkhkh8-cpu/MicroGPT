@@ -1,5 +1,5 @@
 """Resumable next-token pretraining. Run on a CUDA GPU for meaningful training."""
-import argparse, json, math, random, time
+import argparse, hashlib, json, math, random, shutil, time
 from pathlib import Path
 import numpy as np
 import torch
@@ -54,9 +54,12 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     train = np.memmap(Path(args.data_dir)/"train.bin", dtype=np.uint16, mode="r")
     val = np.memmap(Path(args.data_dir)/"validation.bin", dtype=np.uint16, mode="r")
-    tokenizer = Tokenizer.from_file(args.tokenizer)
+    tokenizer_path = Path(args.tokenizer)
+    tokenizer = Tokenizer.from_file(str(tokenizer_path))
     if tokenizer.get_vocab_size() != cfg.vocab_size:
         raise SystemExit(f"Tokenizer has {tokenizer.get_vocab_size()} tokens; model expects {cfg.vocab_size}. Retrain tokenizer at 8192.")
+    tokenizer_sha256 = hashlib.sha256(tokenizer_path.read_bytes()).hexdigest()
+    shutil.copy2(tokenizer_path, out / "tokenizer.json")
     model = MicroGPTModel(cfg).to(device)
     print(f"{cfg.name}: {sum(x.numel() for x in model.parameters()):,} parameters")
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, betas=(0.9,0.95), weight_decay=0.1)
@@ -97,10 +100,10 @@ def main():
             print(f"step {current}/{args.max_steps} train_loss={loss_value:.4f} val_loss={val_loss:.4f} lr={lr:.2e} elapsed={time.time()-started:.0f}s", flush=True)
         if current % args.save_interval == 0 or current == args.max_steps:
             state = {"step": current, "model": model.state_dict(), "optimizer": optimizer.state_dict(),
-                     "config": cfg.__dict__, "best_val": best_val, "seed": args.seed}
+                     "config": cfg.__dict__, "best_val": best_val, "seed": args.seed, "tokenizer_sha256": tokenizer_sha256}
             temp = out / "latest.tmp"
             torch.save(state, temp); temp.replace(checkpoint)
-            (out / "training_config.json").write_text(json.dumps({"model": args.model, "steps": current, "best_val": best_val, "config": cfg.__dict__}, indent=2), encoding="utf-8")
+            (out / "training_config.json").write_text(json.dumps({"model": args.model, "steps": current, "best_val": best_val, "config": cfg.__dict__, "tokenizer_sha256": tokenizer_sha256}, indent=2), encoding="utf-8")
     print(f"Finished {cfg.name}. Checkpoint: {checkpoint}")
 
 if __name__ == "__main__":
